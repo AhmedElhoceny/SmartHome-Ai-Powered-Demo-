@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>SmartHome 3D — Interactive Floor Plan</title>
+    <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+    <!-- App shell -->
+    <div id="app">
+        <!-- Top bar -->
+        <header id="topbar">
+            <div class="brand">
+                <span class="brand-dot"></span>
+                <h1>SmartHome&nbsp;3D</h1>
+            </div>
+            <div class="topbar-actions">
+                <span id="status-pill" class="status-pill">Initializing…</span>
+            </div>
+        </header>
+
+        <!-- 3D viewport -->
+        <main id="viewport">
+            <canvas id="scene-canvas"></canvas>
+
+            <!-- On-screen hint overlay -->
+            <div id="controls-hint" class="controls-hint">
+                <strong>Navigate:</strong>
+                Left-drag to rotate · Right-drag to pan · Scroll to zoom
+            </div>
+
+            <!-- Hover tooltip for zone readings -->
+            <div id="zone-tooltip" class="zone-tooltip" hidden></div>
+
+            <!-- Heatmap legend + toggle -->
+            <div id="legend" class="legend">
+                <label class="legend-toggle">
+                    <input type="checkbox" id="heatmap-toggle" checked />
+                    Temperature heatmap
+                </label>
+                <div class="legend-bar">
+                    <span>20°</span>
+                    <div class="legend-grad"></div>
+                    <span>30°</span>
+                </div>
+            </div>
+
+            <!-- Per-zone control panel (populated by JS) -->
+            <aside id="panel" class="panel"></aside>
+        </main>
+    </div>
+
+    <!-- Auto-reload when server restarts (inline — not module-cached) -->
+    <script>
+    (function(){
+        var _sv = null;
+        setInterval(function(){
+            fetch('/api/ping').then(function(r){return r.json();}).then(function(d){
+                if (_sv === null) { _sv = d.v; return; }
+                if (_sv !== d.v) location.reload(true);
+            }).catch(function(){});
+        }, 8000);
+    })();
+    </script>
+
+    <!-- Three.js (module) via CDN import map -->
+    <script type="importmap">
+    {
+        "imports": {
+            "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+            "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+        }
+    }
+    </script>
+
+    <!-- App entry point -->
+    <script type="module" src="js/main.js"></script>
+</body>
+</html>
