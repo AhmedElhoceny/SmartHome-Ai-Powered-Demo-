@@ -4,10 +4,11 @@ SmartHome AI Agent — Google Gemini + LangChain @tool
 Watches smarthome-data.jsonl. Each new record is sent to Gemini for analysis.
 Tools execute AC and light changes directly in the 3D browser app.
 
-Requires: GOOGLE_API_KEY env var  (free key from https://aistudio.google.com)
+Requires: GOOGLE_API_KEY  (put it in a .env file next to this script, or set
+it as an env var). Free key from https://aistudio.google.com
 
 Usage:
-  $env:GOOGLE_API_KEY = "AIza..."
+  echo GOOGLE_API_KEY=AIza... > .env
   python ai_agent.py
 """
 
@@ -19,10 +20,14 @@ import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
+from dotenv import load_dotenv
 from langchain_core.tools import tool
 from langchain_core.messages import HumanMessage, SystemMessage
 
 sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)
+
+# Load GOOGLE_API_KEY (and any other settings) from a .env file if present.
+load_dotenv(Path(__file__).parent / ".env")
 
 # ── Config ─────────────────────────────────────────────────────────────────────
 JSONL_FILE = Path(__file__).parent / "smarthome-data.jsonl"
@@ -72,7 +77,7 @@ from langchain_google_genai import ChatGoogleGenerativeAI
 
 _key = os.environ.get("GOOGLE_API_KEY", "")
 if not _key:
-    sys.exit("ERROR: Set GOOGLE_API_KEY  (free key at https://aistudio.google.com)")
+    sys.exit("ERROR: Set GOOGLE_API_KEY in .env  (free key at https://aistudio.google.com)")
 
 MODEL          = os.environ.get("GEMINI_MODEL", "gemini-3.6-flash")
 llm            = ChatGoogleGenerativeAI(model=MODEL, temperature=0, google_api_key=_key)

@@ -43,7 +43,7 @@ export class ACManager {
                 bodyMat: unit.bodyMat,
                 light: unit.light,
                 particles: unit.particles,
-                state: { on: true, target: DEFAULT_TARGET },
+                state: { on: true, target: DEFAULT_TARGET, fault: false },
             };
             this.units.push(record);
             this._applyVisual(record);
@@ -119,15 +119,33 @@ export class ACManager {
 
     setPower(zoneId, on) {
         const u = this.getUnit(zoneId);
-        if (!u) return;
+        if (!u) return false;
+        if (on && u.state.fault) return false; // refuse to start while faulted
         u.state.on = !!on;
         this._applyVisual(u);
+        return true;
     }
 
     setTarget(zoneId, temp) {
         const u = this.getUnit(zoneId);
         if (!u) return;
         u.state.target = temp;
+    }
+
+    /* ---------- Fault simulation ---------- */
+    setFault(zoneId, fault) {
+        const u = this.getUnit(zoneId);
+        if (!u) return;
+        u.state.fault = !!fault;
+        if (u.state.fault && u.state.on) {
+            u.state.on = false;
+            this._applyVisual(u);
+        }
+    }
+
+    hasFault(zoneId) {
+        const u = this.getUnit(zoneId);
+        return !!(u && u.state.fault);
     }
 
     /* ---------- Apply on/off visuals ---------- */

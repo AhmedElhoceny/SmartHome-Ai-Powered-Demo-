@@ -109,9 +109,12 @@ function acBlockHtml(ac) {
             </div>
             <input type="range" class="ac-target" min="16" max="30" step="1"
                    value="${ac.state.target}" />
-            <div class="pill ac-status ${ac.state.on ? "on" : "off"}">
-                ${ac.state.on ? "Cooling" : "Off"}
+            <div class="pill ac-status ${ac.state.fault ? "fault" : (ac.state.on ? "on" : "off")}">
+                ${ac.state.fault ? "Fault" : (ac.state.on ? "Cooling" : "Off")}
             </div>
+            <button type="button" class="ac-fault-btn ${ac.state.fault ? "active" : ""}">
+                ${ac.state.fault ? "Clear Simulated Fault" : "Simulate AC Issue"}
+            </button>
         </div>`;
 }
 
@@ -301,6 +304,28 @@ async function fetchAndShowReport() {
     }
 }
 
+/* Small warning popup, e.g. for a simulated AC fault. */
+export function showAlertModal(title, message) {
+    const existing = document.getElementById('alert-modal');
+    if (existing) existing.remove();
+
+    const modal = document.createElement('div');
+    modal.id = 'alert-modal';
+    modal.className = 'report-overlay alert-overlay';
+    modal.innerHTML = `
+        <div class="report-card alert-card">
+            <div class="report-card-head">
+                <span class="report-title alert-title">⚠ ${title}</span>
+                <button class="report-close" aria-label="Close">&times;</button>
+            </div>
+            <div class="alert-body">${message}</div>
+        </div>`;
+
+    modal.querySelector('.report-close').addEventListener('click', () => modal.remove());
+    modal.addEventListener('click', (e) => { if (e.target === modal) modal.remove(); });
+    document.body.appendChild(modal);
+}
+
 /* Chat card — send orders, Gemini responds and executes tools. */
 function buildChatSection(panel) {
     const card = document.createElement('section');
@@ -411,11 +436,35 @@ export function buildControlPanel(acManager, lightManager, sensorManager, collec
         if (ac) {
             const acPower = card.querySelector(".ac-power");
             const acStatus = card.querySelector(".ac-status");
+            const faultBtn = card.querySelector(".ac-fault-btn");
+
+            function refreshAcStatus() {
+                const state = acManager.getUnit(zone.id).state;
+                acPower.checked = state.on;
+                acStatus.textContent = state.fault ? "Fault" : (state.on ? "Cooling" : "Off");
+                acStatus.classList.toggle("fault", state.fault);
+                acStatus.classList.toggle("on", !state.fault && state.on);
+                acStatus.classList.toggle("off", !state.fault && !state.on);
+                faultBtn.textContent = state.fault ? "Clear Simulated Fault" : "Simulate AC Issue";
+                faultBtn.classList.toggle("active", state.fault);
+            }
+
             acPower.addEventListener("change", () => {
+                if (acPower.checked && acManager.hasFault(zone.id)) {
+                    acPower.checked = false;
+                    showAlertModal(
+                        "AC Problem Detected",
+                        `The Air Conditioning unit in <strong>${zone.name}</strong> cannot be started because it is reporting a fault. Please resolve the issue before turning it on.`
+                    );
+                    return;
+                }
                 acManager.setPower(zone.id, acPower.checked);
-                acStatus.textContent = acPower.checked ? "Cooling" : "Off";
-                acStatus.classList.toggle("on", acPower.checked);
-                acStatus.classList.toggle("off", !acPower.checked);
+                refreshAcStatus();
+            });
+
+            faultBtn.addEventListener("click", () => {
+                acManager.setFault(zone.id, !acManager.hasFault(zone.id));
+                refreshAcStatus();
             });
 
             const acTarget = card.querySelector(".ac-target");

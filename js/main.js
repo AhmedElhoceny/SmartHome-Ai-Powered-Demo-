@@ -19,7 +19,7 @@ import { LightManager } from "./lights.js";
 import { SensorManager } from "./sensors.js";
 import { ZoneManager } from "./zones.js";
 import { PeopleManager } from "./people.js";
-import { buildControlPanel } from "./ui.js";
+import { buildControlPanel, showAlertModal } from "./ui.js";
 import { DataCollector } from "./collector.js";
 
 class SmartHomeApp {
@@ -199,6 +199,13 @@ class SmartHomeApp {
         const zone    = (a.zone    || "").toLowerCase();
         const fixture = (a.fixture || "").toLowerCase();
         if (a.type === "ac_power") {
+            if (a.on && this.ac.hasFault(zone)) {
+                showAlertModal(
+                    "AC Problem Detected",
+                    `The AI tried to turn on the Air Conditioning in <strong>${zone}</strong>, but it is reporting a fault and cannot be started. Please resolve the issue before turning it on.`
+                );
+                return;
+            }
             this.ac.setPower(zone, a.on);
             const card = document.querySelector(`.zone-card[data-zone="${zone}"]`);
             if (card) {

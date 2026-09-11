@@ -455,6 +455,37 @@ body {
     background: rgba(91, 100, 112, 0.15);
 }
 
+.ac-status.fault {
+    color: #f87171;
+    background: rgba(248, 113, 113, 0.14);
+}
+
+.ac-fault-btn {
+    width: 100%;
+    margin-top: 8px;
+    padding: 7px 8px;
+    font-size: 0.72rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--bg-900);
+    color: var(--text-300);
+    cursor: pointer;
+}
+
+.ac-fault-btn:hover {
+    border-color: #f87171;
+    color: #f87171;
+}
+
+.ac-fault-btn.active {
+    color: #f87171;
+    border-color: #f87171;
+    background: rgba(248, 113, 113, 0.12);
+}
+
 /* Toggle switch */
 .switch {
     position: relative;
@@ -848,6 +879,22 @@ body {
     word-break: break-word;
     background: var(--bg-900);
     margin: 0;
+}
+
+/* ---------- AC fault alert popup ---------- */
+.alert-card {
+    max-width: 380px;
+}
+
+.alert-title {
+    color: #f87171;
+}
+
+.alert-body {
+    padding: 16px;
+    font-size: 0.85rem;
+    line-height: 1.6;
+    color: var(--text-100);
 }
 
 /* ---------- Zone hover tooltip ---------- */
