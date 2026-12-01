@@ -19,7 +19,7 @@ import { LightManager } from "./lights.js";
 import { SensorManager } from "./sensors.js";
 import { ZoneManager } from "./zones.js";
 import { PeopleManager } from "./people.js";
-import { buildControlPanel, showAlertModal } from "./ui.js";
+import { buildControlPanel, showAlertModal, fetchAndShowDataReport } from "./ui.js";
 import { DataCollector } from "./collector.js";
 
 class SmartHomeApp {
@@ -149,6 +149,11 @@ class SmartHomeApp {
         this.scene.add(this.people.group);
 
         buildControlPanel(this.ac, this.lights, this.sensors, this.collector);
+
+        const topbarDataBtn = document.getElementById("data-report-btn");
+        if (topbarDataBtn) {
+            topbarDataBtn.addEventListener("click", () => fetchAndShowDataReport());
+        }
 
         // Feed sensor readings into the heatmap + tooltip.
         this._readings = {};

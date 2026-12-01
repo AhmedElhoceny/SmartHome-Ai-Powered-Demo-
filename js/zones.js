@@ -85,11 +85,15 @@ export class ZoneManager {
     }
 
     _refresh() {
-        // Floors stay a uniform gray; only opacity reacts to hover/selection.
         this.zones.forEach((z) => {
             const active = z.hovered || z.selected;
-            z.mat.color.setHex(FLOOR_GRAY);
-            z.mat.opacity = active ? 0.45 : 0.28;
+            if (this.heatmapEnabled && z.temp != null) {
+                z.mat.color.copy(this._tempColor(z.temp));
+                z.mat.opacity = active ? 0.45 : 0.28;
+            } else {
+                z.mat.color.setHex(FLOOR_GRAY);
+                z.mat.opacity = active ? 0.40 : 0.20;
+            }
         });
     }
 

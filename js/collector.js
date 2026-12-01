@@ -50,6 +50,10 @@ export class DataCollector {
         this._notify();
     }
 
+    triggerNow() {
+        return this._collect();
+    }
+
     /* ---------- Private ---------- */
 
     _notify() {
@@ -62,24 +66,36 @@ export class DataCollector {
         const ts       = new Date().toISOString();
         const readings = this._sensors.getAll();
         const allUnits = this._lights.getUnits();
+        const summary  = this._sensors.getStudioSummary ? this._sensors.getStudioSummary() : null;
+        const plumbing = this._sensors.getPlumbingStatus ? this._sensors.getPlumbingStatus() : null;
 
         const record = {
             ts,
+            studio: summary,
+            plumbing,
             zones: readings.map((r) => {
                 const ac    = this._ac.getUnit(r.zoneId);
                 const lUnit = this._lights.getUnit(r.zoneId);
                 const entry = {
-                    id:       r.zoneId,
-                    name:     r.name,
-                    temp:     r.temperature,
-                    humidity: r.humidity,
-                    people:   r.people,
-                    light:    lUnit ? lUnit.state.on : null,
+                    id:        r.zoneId,
+                    name:      r.name,
+                    temp:      r.temperature,
+                    humidity:  r.humidity,
+                    people:    r.people,
+                    co2:       r.co2 || 420,
+                    heatWatts: r.heatWatts || 0,
+                    light:     lUnit ? lUnit.state.on : null,
                 };
                 if (ac) entry.ac = { on: ac.state.on, target: ac.state.target };
                 return entry;
             }),
-            fixtures: allUnits.map((u) => ({ id: u.id, label: u.name, on: u.state.on })),
+            fixtures: allUnits.map((u) => ({
+                id: u.id,
+                code: u.code || "",
+                label: u.name,
+                on: u.state.on,
+                level: u.state.level ?? 100,
+            })),
         };
 
         try {

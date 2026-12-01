@@ -52,12 +52,13 @@ export class LightManager {
 
         const record = {
             id: cfg.id,
+            code: cfg.code || "",
             zoneId: cfg.zoneId, // present only for zone-linked fixtures
             name: cfg.label || (cfg.zoneId ? zoneName(cfg.zoneId) : cfg.id),
             fixtureMat,
             light,
             baseColor: D.colors.fixture,
-            state: { on: true },
+            state: { on: true, level: 100 }, // power level percentage (100% -> 50% -> 0%)
         };
         this.units.push(record);
         this._applyVisual(record);
@@ -93,10 +94,18 @@ export class LightManager {
         this._applyVisual(u);
     }
 
+    setLevel(id, percent) {
+        const u = this.getUnit(id);
+        if (!u) return;
+        u.state.level = Math.max(0, Math.min(100, Math.round(percent)));
+        this._applyVisual(u);
+    }
+
     _applyVisual(u) {
         const on = u.state.on;
-        u.light.intensity = on ? 1.1 : 0;
+        const factor = on ? (u.state.level / 100) : 0;
+        u.light.intensity = 1.1 * factor;
         u.fixtureMat.emissive.setHex(on ? u.baseColor : COLORS.lightOff);
-        u.fixtureMat.emissiveIntensity = on ? 0.9 : 0.1;
+        u.fixtureMat.emissiveIntensity = on ? (0.9 * factor) : 0.1;
     }
 }

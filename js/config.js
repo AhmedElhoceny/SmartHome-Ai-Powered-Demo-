@@ -15,8 +15,8 @@ export const CONFIG = {
         fov: 55,
         near: 0.1,
         far: 500,
-        // Initial position (looking down at the floor plan from a corner)
-        position: { x: 16, y: 18, z: 20 },
+        // Initial position (looking down at the floor plan from South-East corner)
+        position: { x: 13, y: 16, z: 15 },
         target: { x: 0, y: 0, z: 0 },
     },
 

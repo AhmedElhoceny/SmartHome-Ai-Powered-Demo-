@@ -1,0 +1,48 @@
+services:
+  server:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: smarthome-server
+    command: python -u server.py
+    ports:
+      - "5500:5500"
+    volumes:
+      - .:/app
+      - /app/.venv
+    environment:
+      - PORT=5500
+      - PYTHONUNBUFFERED=1
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5500/api/ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 3s
+    networks:
+      default:
+        aliases:
+          - web
+
+  ai-agent:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: smarthome-ai-agent
+    command: python -u ai_agent.py
+    depends_on:
+      server:
+        condition: service_healthy
+    volumes:
+      - .:/app
+      - /app/.venv
+    environment:
+      - SERVER_URL=http://server:5500
+      - GOOGLE_API_KEY=${GOOGLE_API_KEY:-}
+      - GEMINI_MODEL=${GEMINI_MODEL:-gemini-3.6-flash}
+      - PYTHONUNBUFFERED=1
+    env_file:
+      - path: .env
+        required: false
+    restart: unless-stopped

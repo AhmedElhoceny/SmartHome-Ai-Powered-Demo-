@@ -6,10 +6,10 @@ A browser-based 3D smart home simulator powered by **Google Gemini AI**. The AI 
 
 ## Features
 
-- **3D Floor Plan** — Interactive Three.js scene (rotate, pan, zoom) with Kitchen, Dining, and Living zones
+- **3D Floor Plan** — Interactive Three.js scene (rotate, pan, zoom) with Bathroom & Shower, Open Kitchen, Dining, and Living zones
 - **Live Sensors** — Simulated temperature, humidity, and occupancy per zone, updated every 2 seconds
 - **Temperature Heatmap** — Floor overlay that shifts blue → red with temperature
-- **Ceiling Lights** — 7 individually switchable fixtures
+- **Ceiling Lights** — 8 individually switchable fixtures
 - **Air Conditioning** — Wall-mounted split unit in the Living room with animated airflow particles
 - **Data Logger** — Background job records sensor snapshots to `smarthome-data.jsonl` every minute
 - **Gemini AI Agent** — Analyses each log record, executes tools (ac\_power, ac\_temperature, light\_power), and updates the 3D scene automatically
@@ -48,32 +48,54 @@ SmartHome/
 
 ## Quick Start
 
-### 1. Prerequisites
+### Option A: Run with Docker Compose (Recommended)
+
+1. **Configure API key**: Copy `.env.example` to `.env` (or set `GOOGLE_API_KEY` in your environment):
+   ```bash
+   cp .env.example .env
+   # Edit .env and insert your Gemini API key
+   ```
+2. **Start the solution**:
+   ```bash
+   docker compose up --build
+   ```
+   This automatically builds the image, starts the `server` on **http://localhost:5500**, verifies its health, and starts the `ai-agent` connected to the server.
+3. **Open the browser**:
+   Navigate to **http://localhost:5500** and click **Start Logging** in the Data Logger card.
+
+To stop the services:
+```bash
+docker compose down
+```
+
+---
+
+### Option B: Run with Local Python
+
+#### 1. Prerequisites
 
 - Python 3.9+
 - A Google Gemini API key — free at **https://aistudio.google.com/app/apikey**
 
-### 2. Install Python dependencies
+#### 2. Install Python dependencies
 
 ```powershell
-pip install langchain langchain-core langchain-google-genai
+pip install -r requirements.txt
 ```
 
-### 3. Start the server
+#### 3. Start the server
 
 ```powershell
-cd c:\Work\SideProject\SmartHome
 python server.py
 ```
 
 Server runs on **http://localhost:5500**
 
-### 4. Start the AI agent
+#### 4. Start the AI agent
 
 Open a second terminal, set your API key, then run:
 
 ```powershell
-cd c:\Work\SideProject\SmartHome
 $env:GOOGLE_API_KEY = "AIza_your_key_here"
 $env:PYTHONWARNINGS = "ignore"
 python -u ai_agent.py
@@ -89,7 +111,7 @@ Expected banner:
   Poll  : every 3 s
 ```
 
-### 5. Open the browser
+#### 5. Open the browser
 
 Navigate to **http://localhost:5500**, click **Start Logging** in the Data Logger card.
 
@@ -145,7 +167,7 @@ The agent has three LangChain `@tool` functions:
 |------|-----------|--------|
 | `ac_power` | `zone_id`, `turn_on` | Turn AC on or off |
 | `ac_temperature` | `zone_id`, `target_celsius` | Set AC setpoint (16–30 °C) |
-| `light_power` | `fixture_id`, `turn_on` | Toggle any of the 7 ceiling fixtures |
+| `light_power` | `fixture_id`, `turn_on` | Toggle any of the 8 ceiling fixtures |
 
 A **safety net** also fires instantly (before the LLM responds) to guarantee the AC always turns on when temperature > 26 °C with occupants present.
 
@@ -171,14 +193,21 @@ Each line in `smarthome-data.jsonl`:
 {
   "ts": "2026-08-22T18:00:00.000Z",
   "zones": [
-    { "id": "kitchen", "name": "Kitchen", "temp": 27.0, "humidity": 49, "people": 1, "light": true },
-    { "id": "dining",  "name": "Dining",  "temp": 26.5, "humidity": 48, "people": 2, "light": true },
-    { "id": "living",  "name": "Living",  "temp": 25.0, "humidity": 45, "people": 3, "light": true,
+    { "id": "bathroom", "name": "Bathroom", "temp": 24.0, "humidity": 60, "people": 0, "light": true },
+    { "id": "kitchen",  "name": "Kitchen",  "temp": 26.5, "humidity": 52, "people": 1, "light": true },
+    { "id": "dining",   "name": "Dining",   "temp": 25.5, "humidity": 48, "people": 2, "light": true },
+    { "id": "living",   "name": "Living",   "temp": 24.5, "humidity": 45, "people": 2, "light": true,
       "ac": { "on": true, "target": 22 } }
   ],
   "fixtures": [
-    { "id": "kitchen", "label": "Kitchen", "on": true },
-    { "id": "top-center", "label": "Top Center", "on": true }
+    { "id": "bathroom", "label": "Bathroom", "on": true },
+    { "id": "shower", "label": "Shower Stall", "on": true },
+    { "id": "kitchen", "label": "Kitchen Counter", "on": true },
+    { "id": "kitchen-island", "label": "Kitchen Island", "on": true },
+    { "id": "dining", "label": "Dining Table", "on": true },
+    { "id": "hallway", "label": "Entrance Hall", "on": true },
+    { "id": "living", "label": "Living Seating", "on": true },
+    { "id": "living-tv", "label": "TV Accent", "on": true }
   ]
 }
 ```
@@ -188,23 +217,27 @@ Each line in `smarthome-data.jsonl`:
 ## Room Layout
 
 ```
-        North (-Z)
-   ┌────────┬───────┐
-   │Kitchen │       │
-   │        │Living │  ← AC unit on east wall
-   ├────────┤       │
-   │        │       │
-   │Dining  │       │
-   │        └───────┤
-   └────────────────┘
-        South (+Z)
+                  North (-Z)
+       ┌──────────────────────┐
+ [Win] │   Toilet   │ Shower  │  ← Bathroom & Shower Stall (Green)
+       ├────────────┴─────────┤
+ [Win] │   Open Kitchen       │  ← Counter + Island / Breakfast Bar
+       ├──────────────────────┤  [Main Door] (Swinging inward on East wall)
+ [Win] │   Dining Area        │  ← Red Table with 4 Chairs
+       ├──────────────────────┤
+ [Win] │   Living Area        │  [TV Unit & AC] (Purple console, East wall)
+       │ (Orange Corner Sofa) │
+       └──────────┬───────────┘
+               [Balcony Door]
+                  South (+Z)
 ```
 
-- **11 m × 12 m × 3 m** room, centered on origin
-- Kitchen (NW): enclosed partition, counter, island, sink, range
-- Dining (SW): open area
-- Living (East): sofa, TV, AC, balcony access
-- Features: south balcony, west balcony, kitchen north window, 2 room doors
+- **6.8 m × 14.6 m × 3 m** room, centered on origin
+- Bathroom & Shower (North): toilet, vanity & mirror, green shower stall, toilet window
+- Open Kitchen (Upper-Mid): back counter, 4 burners, sink, refrigerator, island bar, kitchen window
+- Dining (Mid): red table with 4 chairs, dining window, main entrance door on East wall
+- Living (South): orange L-shaped corner sofa, coffee table, purple TV console, wall-mounted TV, AC unit, living window
+- Balcony: sliding glass door on South wall leading to outdoor balcony with glass railings
 
 ---
 
@@ -214,6 +247,11 @@ Each line in `smarthome-data.jsonl`:
 |----------|---------|-------------|
 | `GOOGLE_API_KEY` | *(required)* | Gemini API key |
 | `GEMINI_MODEL` | `gemini-3.6-flash` | Override the Gemini model |
+| `SERVER_URL` | `http://localhost:5500` | URL of the backend server used by `ai_agent.py` (`http://server:5500` in Docker Compose) |
+| `PORT` | `5500` | Port for `server.py` to listen on |
+| `LOG_FILE` | `smarthome-data.jsonl` | Path to sensor JSONL log file for `server.py` |
+| `JSONL_FILE` | `smarthome-data.jsonl` | Path to sensor JSONL log file for `ai_agent.py` |
+| `POLL_SEC` | `3` | Polling interval in seconds for `ai_agent.py` |
 
 ---
 

@@ -30,9 +30,9 @@ sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)
 load_dotenv(Path(__file__).parent / ".env")
 
 # ── Config ─────────────────────────────────────────────────────────────────────
-JSONL_FILE = Path(__file__).parent / "smarthome-data.jsonl"
-SERVER_URL = "http://localhost:5500"
-POLL_SEC   = 3
+JSONL_FILE = Path(os.environ.get("JSONL_FILE", Path(__file__).parent / "smarthome-data.jsonl"))
+SERVER_URL = os.environ.get("SERVER_URL", "http://localhost:5500").rstrip("/")
+POLL_SEC   = int(os.environ.get("POLL_SEC", 3))
 
 # ── Server helper ──────────────────────────────────────────────────────────────
 def _post(path: str, payload: dict):
@@ -65,7 +65,7 @@ def ac_temperature(zone_id: str, target_celsius: int) -> str:
 @tool
 def light_power(fixture_id: str, turn_on: bool) -> str:
     """Turn a ceiling fixture ON or OFF.
-    fixture_id: kitchen | top-center | top-right | mid-left | dining | bottom-center | living."""
+    fixture_id: bathroom | shower | kitchen | kitchen-island | dining | hallway | living | living-tv."""
     _post("/api/action", {"type": "light_power", "fixture": fixture_id, "on": turn_on})
     return f"Light '{fixture_id}' {'ON' if turn_on else 'OFF'}."
 
@@ -76,57 +76,117 @@ TOOLS_BY_NAME = {t.name: t for t in TOOLS}
 from langchain_google_genai import ChatGoogleGenerativeAI
 
 _key = os.environ.get("GOOGLE_API_KEY", "")
-if not _key:
-    sys.exit("ERROR: Set GOOGLE_API_KEY in .env  (free key at https://aistudio.google.com)")
+MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.6-flash")
 
-MODEL          = os.environ.get("GEMINI_MODEL", "gemini-3.6-flash")
-llm            = ChatGoogleGenerativeAI(model=MODEL, temperature=0, google_api_key=_key)
-llm_with_tools = llm.bind_tools(TOOLS)
+if _key:
+    llm = ChatGoogleGenerativeAI(model=MODEL, temperature=0, google_api_key=_key)
+    llm_with_tools = llm.bind_tools(TOOLS)
+    print(f"  [AI] Connected to Gemini ({MODEL})")
+else:
+    llm = None
+    llm_with_tools = None
+    print("  [INFO] GOOGLE_API_KEY not set. Running in Automated BMS & Predictive AI Mode")
+    print("         (Thermal Load Formula + Safety Net + Rule Engine fully active).")
 
 # ── System prompt ──────────────────────────────────────────────────────────────
-SYSTEM = """You are a smart home AI controller with tools for AC and lights.
-Analyse the sensor snapshot and call the appropriate tools.
+SYSTEM = """You are a smart home AI controller integrating IoT, BIM, and BMS.
+Analyse the sensor snapshot using the thermal load equation and call the appropriate tools.
 
-Comfort targets: 22-24 C, 40-60 % humidity.
+Thermal parameters:
+- Sensible heat emission: Q_person = 120 W per person (~0.65 C temp rise per person).
+- Total Heat Load = sum(people) * 120 W.
+- Comfort targets: 22-24 C, 40-60 % humidity. Normal CO2: 400-800 ppm.
 
 Rules (apply ALL that match):
-  1. AC OFF + people present + temp > 26 C  -> ac_power(turn_on=True)
-                                            + ac_temperature(22) if target > 24
-  2. AC ON  + people present + target > 24  -> ac_temperature(22)
-  3. AC ON  + temp < target - 2 C           -> ac_power(turn_on=False)   [overcooling]
-  4. Zone empty (0 people)                  -> light_power(fixture, off)
-                                            + ac_power(off) if AC was on
-  5. All zones 22-24 C                      -> no tool call needed
+  1. Occupancy Surge (Total people >= 5, e.g. 6 persons = 720W heat load):
+     -> PREDICTIVE COOLING: ac_power(living, turn_on=True) + ac_temperature(living, 21)
+        before temperature overshoots.
+  2. AC OFF + people present + temp > 25.5 C -> ac_power(turn_on=True) + ac_temperature(22)
+  3. Energy Optimization: when occupancy drops to <= 2 persons and temp <= 23.5 C:
+     -> ac_temperature(living, 24) to save energy while maintaining comfort.
+  4. AC ON + temp < target - 2 C -> ac_power(turn_on=False) [overcooling prevention]
+  5. Zone empty (0 people) -> light_power(fixture, off)
+  6. High CO2 (> 1000 ppm) -> report air quality warning and recommend ventilation.
 
 After calling tools, describe any issue you cannot fix in plain text for the user."""
 
 # ── Safety net (fires instantly before LLM responds) ──────────────────────────
 def _safety_actions(record: dict) -> list:
-    """Deterministic rules that guarantee critical actions regardless of LLM output."""
+    """Deterministic rules that guarantee critical actions regardless of LLM output,
+    implementing the IoT + BIM + BMS + AI occupancy and thermal load equation:
+    Heat Load = total_people * 120 W.
+    """
     done = []
-    for z in record.get("zones", []):
+    zones = record.get("zones", [])
+    total_people = sum(z.get("people", 0) for z in zones)
+    heat_load_watts = total_people * 120
+
+    living_zone = next((z for z in zones if z["id"] == "living"), None)
+    living_ac = living_zone.get("ac") if living_zone else None
+
+    # Rule 1: High Occupancy Surge (>= 5 people, e.g. 6 people = 720W heat load)
+    # Predictive cooling: turn on AC-01 immediately and set to 21°C before temp overshoots.
+    if total_people >= 5 and living_ac:
+        if not living_ac.get("on"):
+            r = ac_power.invoke({"zone_id": "living", "turn_on": True})
+            done.append({"name": "ac_power", "args": {"zone_id": "living", "turn_on": True},
+                         "result": f"Predictive Cooling: {total_people} persons ({heat_load_watts}W Heat Load) detected. AC-01 started."})
+        if living_ac.get("target", 24) > 21:
+            r = ac_temperature.invoke({"zone_id": "living", "target_celsius": 21})
+            done.append({"name": "ac_temperature", "args": {"zone_id": "living", "target_celsius": 21},
+                         "result": f"Thermal Load Adjustment: Setpoint -> 21°C for {heat_load_watts}W load."})
+
+    # Rule 2: Normal cooling for any zone with people & temp > 25.5°C
+    for z in zones:
         ac, zid = z.get("ac"), z["id"]
-        if z["people"] > 0 and z["temp"] > 26.0 and ac and not ac["on"]:
+        if z.get("people", 0) > 0 and z.get("temp", 0) > 25.5 and ac and not ac.get("on"):
             r = ac_power.invoke({"zone_id": zid, "turn_on": True})
             done.append({"name": "ac_power", "args": {"zone_id": zid, "turn_on": True}, "result": r})
-            if ac["target"] > 24:
+            if ac.get("target", 24) > 23:
                 r = ac_temperature.invoke({"zone_id": zid, "target_celsius": 22})
                 done.append({"name": "ac_temperature", "args": {"zone_id": zid, "target_celsius": 22}, "result": r})
-        if ac and ac["on"] and z["temp"] < ac["target"] - 2:
+
+        # Overcooling protection: if temp is well below target, turn off
+        if ac and ac.get("on") and total_people < 4 and z.get("temp", 0) < ac.get("target", 22) - 1.5:
             r = ac_power.invoke({"zone_id": zid, "turn_on": False})
             done.append({"name": "ac_power", "args": {"zone_id": zid, "turn_on": False}, "result": r})
+
+    # Rule 3: Energy optimization when occupants leave (drop to <= 2 persons)
+    if total_people <= 2 and living_ac and living_ac.get("on") and living_ac.get("target", 21) < 24:
+        if living_zone and living_zone.get("temp", 24) <= 23.5:
+            r = ac_temperature.invoke({"zone_id": "living", "target_celsius": 24})
+            done.append({"name": "ac_temperature", "args": {"zone_id": "living", "target_celsius": 24},
+                         "result": f"Energy Optimization: Occupancy dropped to {total_people} persons. Setpoint relaxed to 24°C."})
+
+    # Rule 4: Lighting degradation health alert (fixture power <= 50%)
+    for f in record.get("fixtures", []):
+        if f.get("on") and f.get("level", 100) <= 50:
+            done.append({
+                "name": "light_power",
+                "args": {"fixture_id": f.get("id")},
+                "result": f"Lighting Health Alert: Fixture '{f.get('label')}' ({f.get('code', f.get('id'))}) power dropped to {f.get('level')}%. Recommend inspection/replacement."
+            })
+
     return done
 
 # ── Formatting helpers ─────────────────────────────────────────────────────────
 def _fmt(record: dict) -> str:
     lines = []
+    total_people = sum(z.get("people", 0) for z in record.get("zones", []))
+    heat_watts = total_people * 120
+    lines.append(f"  [Studio Overview] Total Occupancy: {total_people} | Thermal Load: {heat_watts} W")
     for z in record.get("zones", []):
         ac   = z.get("ac")
+        co2  = z.get("co2", 420)
         line = (f"  {z['name']:<10}| {z['temp']:.1f} C | {z['humidity']:>2}% RH | "
-                f"{z['people']} person(s) | lights {'ON' if z.get('light') else 'OFF'}")
+                f"{z['people']} person(s) | CO2: {co2} ppm | lights {'ON' if z.get('light') else 'OFF'}")
         if ac:
             line += f" | AC {'ON' if ac['on'] else 'OFF'} -> {ac['target']} C"
         lines.append(line)
+    fixtures = record.get("fixtures", [])
+    degraded = [f"{f.get('label')} ({f.get('level')}%)" for f in fixtures if f.get("on") and f.get("level", 100) <= 50]
+    if degraded:
+        lines.append(f"  [Lighting Alert] Degraded fixtures: {', '.join(degraded)}")
     return "\n".join(lines)
 
 def _push_recommendations(record: dict, calls: list, user_text: str):
@@ -186,28 +246,37 @@ def analyze(record: dict):
     for c in forced:
         print(f"  [RULE] {c['name']}({c['args']}) -> {c['result']}")
 
-    # Step 2: LLM for additional intelligence.
+    # Step 2: LLM for additional intelligence (or rule-based fallback).
     llm_calls, user_text = [], ""
-    print(f"  Calling {MODEL} ...")
-    try:
-        response  = llm_with_tools.invoke([
-            SystemMessage(content=SYSTEM),
-            HumanMessage(content=f"Snapshot -- {ts}\n\n{_fmt(record)}"),
-        ])
-        content   = response.content
-        user_text = ((" ".join(p if isinstance(p, str) else p.get("text", "") for p in content)
-                      if isinstance(content, list) else content or "")).strip()
-        for tc in (response.tool_calls or []):
-            name, args = tc["name"], tc["args"]
-            key = (name, (args.get("zone_id") or args.get("fixture_id") or "").lower(),
-                   args.get("turn_on"))
-            if name not in TOOLS_BY_NAME or key in handled:
-                continue
-            result = TOOLS_BY_NAME[name].invoke(args)
-            print(f"  [TOOL] {name}({args}) -> {result}")
-            llm_calls.append({"name": name, "args": args, "result": result})
-    except Exception as exc:
-        print(f"  [ERR]  {exc}")
+    if llm_with_tools:
+        print(f"  Calling {MODEL} ...")
+        try:
+            response  = llm_with_tools.invoke([
+                SystemMessage(content=SYSTEM),
+                HumanMessage(content=f"Snapshot -- {ts}\n\n{_fmt(record)}"),
+            ])
+            content   = response.content
+            user_text = ((" ".join(p if isinstance(p, str) else p.get("text", "") for p in content)
+                          if isinstance(content, list) else content or "")).strip()
+            for tc in (response.tool_calls or []):
+                name, args = tc["name"], tc["args"]
+                key = (name, (args.get("zone_id") or args.get("fixture_id") or "").lower(),
+                       args.get("turn_on"))
+                if name not in TOOLS_BY_NAME or key in handled:
+                    continue
+                result = TOOLS_BY_NAME[name].invoke(args)
+                print(f"  [TOOL] {name}({args}) -> {result}")
+                llm_calls.append({"name": name, "args": args, "result": result})
+        except Exception as exc:
+            print(f"  [ERR]  {exc}")
+    else:
+        # Automated BMS & Predictive AI mode (runs locally without cloud API key)
+        total_p = sum(z.get("people", 0) for z in record.get("zones", []))
+        watts   = total_p * 120
+        if total_p >= 5:
+            user_text = f"BMS Predictive AI: Surge occupancy ({total_p} occupants, {watts}W heat load). Predictive cooling active."
+        elif forced:
+            user_text = f"BMS Active: Executed {len(forced)} thermal and comfort actions."
 
     all_calls = forced + llm_calls
     if user_text:
@@ -247,26 +316,40 @@ def process_chat(msg: str, last_record: dict):
     context = _fmt(last_record) if last_record.get("zones") else "No sensor data yet."
     print(f"\n  [CHAT] User: {msg}")
     llm_calls, reply = [], ""
-    try:
-        response = llm_with_tools.invoke([
-            SystemMessage(content=CHAT_SYSTEM),
-            HumanMessage(content=f"Current apartment:\n{context}\n\nUser: {msg}"),
-        ])
-        content = response.content
-        reply   = ((" ".join(p if isinstance(p, str) else p.get("text", "") for p in content)
-                    if isinstance(content, list) else content or "")).strip()
-        for tc in (response.tool_calls or []):
-            name, args = tc["name"], tc["args"]
-            if name in TOOLS_BY_NAME:
-                result = TOOLS_BY_NAME[name].invoke(args)
-                print(f"  [CHAT TOOL] {name}({args}) -> {result}")
-                llm_calls.append(result)
-    except Exception as exc:
-        reply = f"Sorry, something went wrong: {exc}"
-    if not reply and llm_calls:
-        reply = "Done: " + "; ".join(llm_calls)
-    elif not reply:
-        reply = "I could not determine what to do. Please be more specific."
+    if llm_with_tools:
+        try:
+            response = llm_with_tools.invoke([
+                SystemMessage(content=CHAT_SYSTEM),
+                HumanMessage(content=f"Current apartment:\n{context}\n\nUser: {msg}"),
+            ])
+            content = response.content
+            reply   = ((" ".join(p if isinstance(p, str) else p.get("text", "") for p in content)
+                        if isinstance(content, list) else content or "")).strip()
+            for tc in (response.tool_calls or []):
+                name, args = tc["name"], tc["args"]
+                if name in TOOLS_BY_NAME:
+                    result = TOOLS_BY_NAME[name].invoke(args)
+                    print(f"  [CHAT TOOL] {name}({args}) -> {result}")
+                    llm_calls.append(result)
+        except Exception as exc:
+            reply = f"Sorry, something went wrong: {exc}"
+        if not reply and llm_calls:
+            reply = "Done: " + "; ".join(llm_calls)
+        elif not reply:
+            reply = "I could not determine what to do. Please be more specific."
+    else:
+        m = msg.lower()
+        if "ac" in m or "تكييف" in m:
+            if "on" in m or "شغل" in m or "افتح" in m or "start" in m:
+                r = ac_power.invoke({"zone_id": "living", "turn_on": True})
+                reply = f"BMS Action: {r}"
+            elif "off" in m or "اطفي" in m or "اقفل" in m or "stop" in m:
+                r = ac_power.invoke({"zone_id": "living", "turn_on": False})
+                reply = f"BMS Action: {r}"
+            else:
+                reply = "AC-01 control available. You can say 'turn on ac' or 'turn off ac'."
+        else:
+            reply = f"BMS received: '{msg}'. (Provide GOOGLE_API_KEY in .env for full Gemini conversational responses)."
     print(f"  [CHAT] Agent: {reply}")
     _post("/api/chat/response", {"content": reply})
 

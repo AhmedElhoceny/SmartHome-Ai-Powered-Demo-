@@ -1,0 +1,14 @@
+  [AI] Connected to Gemini (gemini-3.1-flash-lite)
+============================================================
+  SmartHome AI Agent  |  Gemini / gemini-3.1-flash-lite
+============================================================
+  File  : C:\Work\NoaraProject\SmartHome-Ai-Powered-Demo-\smarthome-data.jsonl
+  Tools : ac_power, ac_temperature, light_power
+  Poll  : every 3 s
+
+
+  [CHAT] User: test connection
+  [CHAT] Agent: Sorry, something went wrong: Error calling model 'gemini-3.1-flash-lite' (UNAUTHENTICATED): 401 UNAUTHENTICATED. {'error': {'code': 401, 'message': 'API key not valid. Please pass a valid API key.', 'status': 'UNAUTHENTICATED', 'details': [{'@type': 'type.googleapis.com/google.rpc.ErrorInfo', 'reason': 'ACCESS_TOKEN_TYPE_UNSUPPORTED', 'metadata': {'method': 'google.ai.generativelanguage.v1.GenerativeService.GenerateContent', 'service': 'generativelanguage.googleapis.com'}}]}}
+
+  [CHAT] User: turn on ac
+  [CHAT] Agent: Sorry, something went wrong: Error calling model 'gemini-3.1-flash-lite' (UNAUTHENTICATED): 401 UNAUTHENTICATED. {'error': {'code': 401, 'message': 'API key not valid. Please pass a valid API key.', 'status': 'UNAUTHENTICATED', 'details': [{'@type': 'type.googleapis.com/google.rpc.ErrorInfo', 'reason': 'ACCESS_TOKEN_TYPE_UNSUPPORTED', 'metadata': {'method': 'google.ai.generativelanguage.v1.GenerativeService.GenerateContent', 'service': 'generativelanguage.googleapis.com'}}]}}
